@@ -18,11 +18,59 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Build aria2 from official source. Each architecture runs natively (no QEMU) in parallel.
+  aria2:
+    name: aria2 (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve latest aria2 release
+        id: info
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 scripts/aria2_info.py >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached aria2 build
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: dist/aria2-${{ steps.info.outputs.version }}-linux-${{ matrix.arch }}-static
+          key: aria2-${{ matrix.arch }}-${{ steps.info.outputs.version }}-${{ hashFiles('scripts/build_aria2.sh', 'scripts/build_aria2_inside.sh') }}
+
+      - name: Build static aria2c (native)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/build_aria2.sh "${{ steps.info.outputs.version }}" "${{ steps.info.outputs.archive_url }}" dist "${{ matrix.arch }}"
+
+      - name: Upload aria2 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aria2-${{ matrix.arch }}
+          path: dist/aria2-${{ steps.info.outputs.version }}-linux-${{ matrix.arch }}-static
+          if-no-files-found: error
+          retention-days: 7
+
   registry:
+    name: Collect, sign and publish
+    needs: aria2
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 40
     env:
-      # Empty when the secret is not configured yet: the upload step is then skipped.
+      # Empty when the secret is not configured yet: the FTP upload step is then skipped.
       ALWAYSDATA_FTP_USER: ${{ secrets.ALWAYSDATA_FTP_USER }}
       ALWAYSDATA_FTP_PASSWORD: ${{ secrets.ALWAYSDATA_FTP_PASSWORD }}
     steps:
@@ -47,15 +95,12 @@ jobs:
           mkdir -p .work
           python3 scripts/collect.py --out dist --plan .work/plan.json
 
-      - name: Set up QEMU (for the arm64 Docker build)
-        uses: docker/setup-qemu-action@v3
-
-      - name: Build aria2 static binaries (amd64 + arm64)
-        run: |
-          set -euo pipefail
-          VERSION="$(python3 -c 'import json; print(json.load(open(".work/plan.json"))["aria2_source"]["version"])')"
-          URL="$(python3 -c 'import json; print(json.load(open(".work/plan.json"))["aria2_source"]["archive_url"])')"
-          bash scripts/build_aria2.sh "$VERSION" "$URL" dist
+      - name: Download aria2 artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: aria2-*
+          path: dist
+          merge-multiple: true
 
       - name: Finalize manifest (SHA-256 + size for every asset)
         run: |
