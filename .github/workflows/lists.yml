@@ -1,0 +1,75 @@
+name: Refresh dynamic lists
+
+on:
+  schedule:
+    # Daily at 03:23 UTC (11:23 Beijing). GitHub may delay scheduled runs slightly.
+    - cron: "23 3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/lists.yml"
+      - "scripts/update_lists.py"
+      - "scripts/test_update_lists.py"
+      - "scripts/upload_lists.sh"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vpshub-ds-dynamic-lists
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    name: Refresh tracker and CDN lists
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Empty when the secrets are not configured: the FTP upload step is skipped.
+      ALWAYSDATA_FTP_USER: ${{ secrets.ALWAYSDATA_FTP_USER }}
+      ALWAYSDATA_FTP_PASSWORD: ${{ secrets.ALWAYSDATA_FTP_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Offline tests for list generator
+        run: python3 scripts/test_update_lists.py
+
+      - name: Fetch upstream lists and render Markdown
+        run: python3 scripts/update_lists.py --out-dir lists
+
+      - name: Commit changed lists
+        run: |
+          set -euo pipefail
+          if [ -z "$(git status --porcelain -- lists)" ]; then
+            echo "No list content changes"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add lists/aria2-trackers.md lists/dae-cdn-ips.md
+          if git diff --cached --quiet; then
+            echo "No staged differences after git add"
+            exit 0
+          fi
+          git commit -m "chore(lists): refresh trackers and CDN IPs"
+          git push
+
+      - name: Upload lists to alwaysdata (primary source, FTPS)
+        if: ${{ env.ALWAYSDATA_FTP_USER != '' }}
+        env:
+          ALWAYSDATA_FTP_HOST: ${{ vars.ALWAYSDATA_FTP_HOST }}
+          ALWAYSDATA_FTP_PORT: ${{ vars.ALWAYSDATA_FTP_PORT }}
+          ALWAYSDATA_REMOTE_DIR: ${{ vars.ALWAYSDATA_REMOTE_DIR }}
+          PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends lftp
+          bash scripts/upload_lists.sh lists
