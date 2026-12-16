@@ -1,0 +1,13 @@
+# Local build outputs
+/dist/
+/.work/
+*.part
+*.log
+
+# Never commit signing key material (only keys/registry_ed25519_public.pem is public)
+*private*.pem
+*.key
+
+# Python caches
+__pycache__/
+*.pyc

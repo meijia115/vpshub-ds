@@ -1,0 +1,107 @@
+name: Build registry snapshot
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/registry.yml"
+      - "scripts/**"
+      - "keys/registry_ed25519_public.pem"
+
+permissions:
+  contents: write
+
+# Serialize publishes so two runs never race on the manifest / release tag.
+concurrency:
+  group: vpshub-ds-publish
+  cancel-in-progress: false
+
+jobs:
+  registry:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      # Empty when the secret is not configured yet: the upload step is then skipped.
+      ALWAYSDATA_FTP_USER: ${{ secrets.ALWAYSDATA_FTP_USER }}
+      ALWAYSDATA_FTP_PASSWORD: ${{ secrets.ALWAYSDATA_FTP_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Collect upstream packages (amd64 + arm64)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p .work
+          python3 scripts/collect.py --out dist --plan .work/plan.json
+
+      - name: Set up QEMU (for the arm64 Docker build)
+        uses: docker/setup-qemu-action@v3
+
+      - name: Build aria2 static binaries (amd64 + arm64)
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 -c 'import json; print(json.load(open(".work/plan.json"))["aria2_source"]["version"])')"
+          URL="$(python3 -c 'import json; print(json.load(open(".work/plan.json"))["aria2_source"]["archive_url"])')"
+          bash scripts/build_aria2.sh "$VERSION" "$URL" dist
+
+      - name: Finalize manifest (SHA-256 + size for every asset)
+        run: |
+          set -euo pipefail
+          python3 scripts/finalize.py --out dist --plan .work/plan.json --sequence "$(date +%s)"
+
+      - name: Sign manifest with Ed25519
+        env:
+          REGISTRY_SIGNING_KEY: ${{ secrets.REGISTRY_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          node scripts/sign_manifest.mjs dist/deps-manifest.json dist/deps-manifest.sig
+
+      - name: Verify signature and write SHA256SUMS
+        run: |
+          set -euo pipefail
+          node scripts/verify_manifest.mjs dist/deps-manifest.json dist/deps-manifest.sig
+          (
+            cd dist
+            find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+
+      - name: Publish GitHub Release (fallback source)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="$(python3 -c 'import json; print(json.load(open("dist/deps-manifest.json"))["snapshot_tag"])')"
+          NOTES="Automated vpshub-ds registry snapshot. Source of truth: deps-manifest.json (Ed25519 signed)."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$NOTES" --prerelease
+          else
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "VPS Hub software registry ($TAG)" --notes "$NOTES" --prerelease
+          fi
+
+      - name: Upload to alwaysdata (primary source, FTPS)
+        if: ${{ env.ALWAYSDATA_FTP_USER != '' }}
+        env:
+          ALWAYSDATA_FTP_HOST: ${{ vars.ALWAYSDATA_FTP_HOST }}
+          ALWAYSDATA_FTP_PORT: ${{ vars.ALWAYSDATA_FTP_PORT }}
+          ALWAYSDATA_REMOTE_DIR: ${{ vars.ALWAYSDATA_REMOTE_DIR }}
+          PUBLIC_BASE_URL: ${{ vars.PUBLIC_BASE_URL }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends lftp
+          bash scripts/upload_alwaysdata.sh dist
