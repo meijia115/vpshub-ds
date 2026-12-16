@@ -1,63 +1,63 @@
-# vpshub-ds — VPS Hub software registry
+# vpshub-ds — VPS Hub 软件仓库
 
-This repository builds the signed software registry used by VPS Hub's app store.
+本仓库负责构建 VPS Hub 面板软件商店使用的「带签名软件清单」。
 
-- Primary download source (no third-party CDN): <https://guitu.alwaysdata.net/>
-- Fallback source: GitHub Releases of this repository, tag `registry-v1`.
-- Every release contains `deps-manifest.json`, its detached Ed25519 signature
-  `deps-manifest.sig`, `SHA256SUMS`, and all install artifacts for amd64 + arm64.
+- 主下载源（不经过第三方 CDN）：<https://guitu.alwaysdata.net/>
+- 兜底下载源：本仓库的 GitHub Releases，标签 `registry-v1`。
+- 每次发布包含 `deps-manifest.json`、其分离式 Ed25519 签名 `deps-manifest.sig`、`SHA256SUMS`，以及 amd64 和 arm64 的安装文件。
 
-## Files
+## 文件说明
 
-| File | Purpose |
+| 文件 | 用途 |
 | --- | --- |
-| `.github/workflows/registry.yml` | Manual/push-triggered workflow: collect, build aria2, sign, publish |
-| `scripts/collect.py` | Resolve versions and download GitHub/staticphp.sh artifacts |
-| `scripts/build_aria2.sh` | Builds aria2 from official source for amd64 + arm64 in Debian 12 containers (static) |
-| `scripts/build_aria2_inside.sh` | The part that runs inside the Debian 12 container |
-| `scripts/finalize.py` | Hashes assets and writes `deps-manifest.json` |
-| `scripts/sign_manifest.mjs` | Ed25519-signs the exact manifest bytes |
-| `scripts/verify_manifest.mjs` | Verifies the signature with the committed public key |
-| `scripts/upload_alwaysdata.sh` | Uploads assets then manifest/signature to alwaysdata via FTPS |
-| `keys/registry_ed25519_public.pem` | Public verification key embedded in the panel later (not a secret) |
+| `.github/workflows/registry.yml` | 手动或推送触发的工作流：采集、构建 aria2、签名、发布 |
+| `scripts/collect.py` | 解析版本号并下载 GitHub 来源及 staticphp.sh 的文件 |
+| `scripts/build_aria2.sh` | 在 Debian 12 容器中从官方源码为 amd64、arm64 构建 aria2（静态链接） |
+| `scripts/build_aria2_inside.sh` | 在 Debian 12 容器内执行的部分 |
+| `scripts/finalize.py` | 计算文件哈希并生成 `deps-manifest.json` |
+| `scripts/sign_manifest.mjs` | 对清单原始字节做 Ed25519 签名 |
+| `scripts/verify_manifest.mjs` | 用仓库内的公钥验证签名 |
+| `scripts/upload_alwaysdata.sh` | 通过 FTPS 上传文件，再上传清单和签名到 alwaysdata |
+| `keys/registry_ed25519_public.pem` | 面板内置的验签公钥（不是机密） |
 
-## Versions (DEC-001, 2026-12-16)
+## 版本（DEC-001，2026-12-16）
 
-- Pinned: dae `v1.1.0`, Teldrive `2.0.17`, rclone (tgdrive fork) `v1.76.1`.
-- Latest at publish time: Xray, Hysteria 2 (app/ tag), acme.sh, Caddy, OpenList, aria2.
-- PHP 8.3: latest 8.3 patch from staticphp.sh `common` / `fpm`.
-- Upgrade allowed in panel: Xray, Hysteria 2, acme.sh only (`upgrade: true`).
-- Chromium + fonts are NOT in this registry: they are installed via system APT.
-- Supported matrix: Debian 12/13, Ubuntu 24.04/26.04 × amd64/arm64.
+- 固定版本：dae `v1.1.0`、Teldrive `2.0.17`、rclone（tgdrive 分支）`v1.76.1`。
+- 发布时取最新版：Xray、Hysteria 2（`app/` 标签）、acme.sh、Caddy、OpenList、aria2。
+- PHP 8.3：从 staticphp.sh 的 `common` / `fpm` 取最新的 8.3 补丁版本。
+- aria2：从官方 1.37.0 源码构建为静态二进制。
+- 面板允许升级的只有 Xray、Hysteria 2、acme.sh（`upgrade: true`）。
+- Chromium 和字体不进入本仓库，由系统 APT 安装。
+- 支持的组合：Debian 12/13、Ubuntu 24.04/26.04 × amd64/arm64。
 
-## Repository configuration (Settings → Secrets and variables → Actions)
+## 仓库配置（Settings → Secrets and variables → Actions）
 
-### Secrets (required)
+### Secrets（必需）
 
-| Secret | Value |
+| Secret | 值 |
 | --- | --- |
-| `REGISTRY_SIGNING_KEY` | base64 of the Ed25519 PKCS#8 private key PEM (one line) |
-| `ALWAYSDATA_FTP_USER` | alwaysdata FTP user allowed to write the site directory |
-| `ALWAYSDATA_FTP_PASSWORD` | that FTP user's password |
+| `REGISTRY_SIGNING_KEY` | Ed25519 PKCS#8 私钥 PEM 的 base64（一行） |
+| `ALWAYSDATA_FTP_USER` | 有权写入站点的 alwaysdata FTP 用户名 |
+| `ALWAYSDATA_FTP_PASSWORD` | 该 FTP 用户的密码 |
 
-The private key is NOT in this repository. If a secret is missing the run stops before publishing.
+私钥不在本仓库中。缺少 Secret 时，工作流会在发布前停止。
 
-### Variables (optional)
+### Variables（可选）
 
-| Variable | Default | Meaning |
+| Variable | 默认值 | 含义 |
 | --- | --- | --- |
-| `ALWAYSDATA_FTP_HOST` | `ftp-guitu.alwaysdata.net` | alwaysdata FTP host |
-| `ALWAYSDATA_FTP_PORT` | `21` | explicit FTPS (STARTTLS); alwaysdata also offers port 990 |
-| `ALWAYSDATA_REMOTE_DIR` | `www` | FTP path (relative to the FTP user's root) that maps to the site root (/home/guitu/www) |
-| `PUBLIC_BASE_URL` | `https://guitu.alwaysdata.net` | URL used to verify the uploaded manifest |
+| `ALWAYSDATA_FTP_HOST` | `ftp-guitu.alwaysdata.net` | alwaysdata FTP 主机 |
+| `ALWAYSDATA_FTP_PORT` | `21` | 显式 FTPS（STARTTLS）；alwaysdata 也提供 990 端口 |
+| `ALWAYSDATA_REMOTE_DIR` | `www` | FTP 用户根目录下的相对路径，对应站点根目录（`/home/guitu/www`） |
+| `PUBLIC_BASE_URL` | `https://guitu.alwaysdata.net` | 验证上传后清单所用的 URL |
 
-If `ALWAYSDATA_FTP_USER` is empty the upload step is skipped (the GitHub Release fallback is still published).
+如果没有设置 `ALWAYSDATA_FTP_USER`，上传步骤会跳过（GitHub Release 兜底仍然会发布）。
 
-## Manifest format
+## 清单格式
 
-Top level: `schema_version`, `snapshot_tag`, `sequence` (increasing), `issued_at`, `synced_at`, `packages`.
+顶层字段：`schema_version`、`snapshot_tag`、`sequence`（递增）、`issued_at`、`synced_at`、`packages`。
 
-Each package: `slug`, `display_name`, `repo`, `version`, `policy`, `upgrade`, `synced_at`, `assets`.
-`assets` keys are `amd64`, `arm64` (and `noarch` for acme.sh); each has `filename`, `sha256`, `size`.
+每个包的字段：`slug`、`display_name`、`repo`、`version`、`policy`、`upgrade`、`synced_at`、`assets`。
+`assets` 的键是 `amd64`、`arm64`（acme.sh 还有 `noarch`），每个值包含 `filename`、`sha256`、`size`。
 
-The signature is raw Ed25519 over the exact bytes of `deps-manifest.json`, stored as one base64 line in `deps-manifest.sig`.
+签名是对 `deps-manifest.json` 原始字节做的 Ed25519 签名，以 base64 的一行保存在 `deps-manifest.sig` 中。
