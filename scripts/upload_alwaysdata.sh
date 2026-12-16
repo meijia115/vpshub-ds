@@ -3,7 +3,7 @@
 # Credentials come from environment variables (GitHub Actions Secrets); never hardcode them.
 # Required: ALWAYSDATA_FTP_USER, ALWAYSDATA_FTP_PASSWORD
 # Optional: ALWAYSDATA_FTP_HOST (ftp-guitu.alwaysdata.net), ALWAYSDATA_FTP_PORT (21),
-#           ALWAYSDATA_REMOTE_DIR (www), PUBLIC_BASE_URL (https://guitu.alwaysdata.net)
+#           ALWAYSDATA_REMOTE_DIR (. = FTP login root), PUBLIC_BASE_URL (https://guitu.alwaysdata.net)
 # usage: upload_alwaysdata.sh <dist dir>
 set -euo pipefail
 
@@ -12,7 +12,7 @@ DIST="${1:?dist dir required}"
 : "${ALWAYSDATA_FTP_PASSWORD:?ALWAYSDATA_FTP_PASSWORD secret is not configured}"
 FTP_HOST="${ALWAYSDATA_FTP_HOST:-ftp-guitu.alwaysdata.net}"
 FTP_PORT="${ALWAYSDATA_FTP_PORT:-21}"
-REMOTE_DIR="${ALWAYSDATA_REMOTE_DIR:-www}"
+REMOTE_DIR="${ALWAYSDATA_REMOTE_DIR:-.}"
 PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-https://guitu.alwaysdata.net}"
 
 cd "$DIST"

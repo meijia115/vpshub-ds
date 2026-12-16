@@ -48,7 +48,7 @@ The private key is NOT in this repository. If a secret is missing the run stops 
 | --- | --- | --- |
 | `ALWAYSDATA_FTP_HOST` | `ftp-guitu.alwaysdata.net` | alwaysdata FTP host |
 | `ALWAYSDATA_FTP_PORT` | `21` | explicit FTPS (STARTTLS); alwaysdata also offers port 990 |
-| `ALWAYSDATA_REMOTE_DIR` | `www` | FTP path (relative to the FTP user's root) that maps to the site root |
+| `ALWAYSDATA_REMOTE_DIR` | `.` | FTP path (relative to the FTP user's root) that maps to the site root |
 | `PUBLIC_BASE_URL` | `https://guitu.alwaysdata.net` | URL used to verify the uploaded manifest |
 
 If `ALWAYSDATA_FTP_USER` is empty the upload step is skipped (the GitHub Release fallback is still published).
